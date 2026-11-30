@@ -1,43 +1,43 @@
 
-from pathlib import Path
-import re
-import numpy as np
-import pandas as pd
-import matplotlib.pyplot as plt
-from scipy.stats import gaussian_kde
-from sklearn.metrics import (
-    roc_auc_score,
-    average_precision_score,
-    confusion_matrix
+from pathlib import Path  # Импорт класса Path для удобной работы с путями к файлам и папкам
+import re  # Импорт модуля регулярных выражений для парсинга имен папок
+import numpy as np  # Импорт библиотеки NumPy для математических вычислений и работы с массивами
+import pandas as pd  # Импорт библиотеки Pandas для работы с таблицами (DataFrame) и CSV-файлами
+import matplotlib.pyplot as plt  # Импорт модуля pyplot для построения и настройки графиков
+from scipy.stats import gaussian_kde  # Импорт функции ядерной оценки плотности (KDE) для рисования "облака"
+from sklearn.metrics import (  # Импорт метрик оценки качества моделей машинного обучения из scikit-learn:
+    roc_auc_score,             # - площадь под ROC-кривой (ROC-AUC)
+    average_precision_score,   # - площадь под кривой точность-полнота (PR-AUC / AUPR)
+    confusion_matrix           # - матрица ошибок (TP, TN, FP, FN)
 )
 
 # ============================================================
 # 1. ПУТИ И НАСТРОЙКИ
 # ============================================================
 
-base_dir = Path(__file__).resolve().parent
-data_dir = base_dir / "ML_course" / "data"
-out_dir = base_dir / "plots"
-out_dir.mkdir(exist_ok=True)
+base_dir = Path(__file__).resolve().parent  # Определяем путь к папке, в которой лежит этот запущенный скрипт
+data_dir = base_dir / "ML_course" / "data"  # Формируем путь к папке с исходными данными: <папка_скрипта>/ML_course/data
+out_dir = base_dir / "plots"  # Формируем путь к папке для сохранения готовых графиков
+out_dir.mkdir(exist_ok=True)  # Создаем папку plots, если её ещё нет (exist_ok=True предотвращает ошибку, если она уже есть)
 
-results = []
+results = []  # Создаём пустой список, куда будем складывать словари с метриками по каждой модели и препарату
 
-NPG_COLORS = [
+NPG_COLORS = [  # Список HEX-кодов цветов в стиле научных журналов Nature Publishing Group (NPG)
     "#E64B35", "#4DBBD5", "#00A087",
     "#3C5488", "#F39B7F", "#8491B4"
 ]
 
-plt.rcParams.update({
-    "font.family": "DejaVu Sans",
-    "font.size": 10,
-    "axes.titlesize": 12,
-    "axes.titleweight": "bold",
-    "axes.labelsize": 10,
-    "xtick.labelsize": 9,
-    "ytick.labelsize": 10,
-    "figure.titlesize": 16,
-    "savefig.dpi": 300,
-    "axes.linewidth": 0.8
+plt.rcParams.update({  # Глобально обновляем параметры оформления всех графиков Matplotlib:
+    "font.family": "DejaVu Sans",  # - устанавливаем шрифт, поддерживающий кириллицу
+    "font.size": 10,               # - базовый размер текста
+    "axes.titlesize": 12,          # - размер заголовка каждого отдельного подграфика
+    "axes.titleweight": "bold",    # - жирное начертание заголовков подграфиков
+    "axes.labelsize": 10,          # - размер подписей осей X и Y
+    "xtick.labelsize": 9,          # - размер шрифта значений на оси X
+    "ytick.labelsize": 10,         # - размер шрифта значений на оси Y
+    "figure.titlesize": 16,        # - размер главного общего заголовка всей фигуры
+    "savefig.dpi": 300,            # - разрешение при сохранении картинок (300 DPI — стандарт для печати)
+    "axes.linewidth": 0.8          # - толщина линий рамок (осей) графика
 })
 
 
@@ -45,57 +45,57 @@ plt.rcParams.update({
 # 2. РАСЧЁТ МЕТРИК
 # ============================================================
 
-def calculate_metrics_for_group(y_true, y_score):
+def calculate_metrics_for_group(y_true, y_score):  # Объявляем функцию расчёта всех метрик по истинным меткам и вероятностям
 
-    auc = roc_auc_score(y_true, y_score)
-    aupr = average_precision_score(y_true, y_score)
+    auc = roc_auc_score(y_true, y_score)  # Вычисляем ROC-AUC по всему диапазону вероятностей
+    aupr = average_precision_score(y_true, y_score)  # Вычисляем PR-AUC (Average Precision)
 
-    thresholds = np.unique(y_score)
+    thresholds = np.unique(y_score)  # Получаем отсортированный массив всех уникальных предсказанных вероятностей (кандидаты в пороги)
 
     # Исключаем минимальный порог, если есть другие значения.
     # Если порог только один, оставляем его.
-    if len(thresholds) > 1:
-        thresholds = thresholds[1:]
+    if len(thresholds) > 1:  # Если уникальных порогов больше одного
+        thresholds = thresholds[1:]  # Отбрасываем самый первый (минимальный), так как при нём все объекты относятся к классу 1
 
-    records = []
+    records = []  # Список для хранения метрик, вычисленных на каждом конкретном пороге
 
-    for theta in thresholds:
+    for theta in thresholds:  # Перебираем каждый порог классификации theta
 
-        y_pred = (y_score >= theta).astype(int)
+        y_pred = (y_score >= theta).astype(int)  # Переводим вероятности в бинарные предсказания (0 или 1) по текущему порогу
 
-        tn, fp, fn, tp = confusion_matrix(
-            y_true, y_pred, labels=[0, 1]
-        ).ravel()
+        tn, fp, fn, tp = confusion_matrix(  # Строим матрицу ошибок и разворачиваем её в 4 числа:
+            y_true, y_pred, labels=[0, 1]   # labels=[0, 1] гарантирует размер 2x2, даже если какой-то класс не встретился
+        ).ravel()                           # .ravel() превращает матрицу 2x2 в плоский список [TN, FP, FN, TP]
 
-        sn = tp / (tp + fn) if (tp + fn) > 0 else 0.0
-        sp = tn / (tn + fp) if (tn + fp) > 0 else 0.0
+        sn = tp / (tp + fn) if (tp + fn) > 0 else 0.0  # Чувствительность (Sensitivity / Recall) с защитой от деления на ноль
+        sp = tn / (tn + fp) if (tn + fp) > 0 else 0.0  # Специфичность (Specificity) с защитой от деления на ноль
 
-        bal_acc = (sn + sp) / 2.0
+        bal_acc = (sn + sp) / 2.0  # Сбалансированная точность (Balanced Accuracy) — среднее между SN и SP
 
-        acc = (tp + tn) / (
+        acc = (tp + tn) / (  # Обычная точность (Accuracy) — доля всех правильных ответов
             tp + tn + fp + fn
         )
 
-        f1 = (
+        f1 = (  # F1-мера — среднее гармоническое между Precision и Recall
             (2 * tp) / (2 * tp + fp + fn)
             if (2 * tp + fp + fn) > 0
-            else 0.0
+            else 0.0  # Защита от деления на ноль
         )
 
-        denom = np.sqrt(
+        denom = np.sqrt(  # Вычисляем знаменатель для коэффициента корреляции Мэтьюса (MCC)
             (tp + fp) *
             (tp + fn) *
             (tn + fp) *
             (tn + fn)
         )
 
-        mcc = (
+        mcc = (  # Коэффициент корреляции Мэтьюса (MCC) от -1 до +1
             ((tp * tn) - (fp * fn)) / denom
             if denom > 0
-            else 0.0
+            else 0.0  # Если знаменатель равен 0, возвращаем 0.0
         )
 
-        records.append({
+        records.append({  # Сохраняем словарь с метриками для текущего порога theta в список
             "SN": sn,
             "SP": sp,
             "bal_acc": bal_acc,
@@ -104,78 +104,76 @@ def calculate_metrics_for_group(y_true, y_score):
             "F1": f1
         })
 
-    df_th = pd.DataFrame(records)
+    df_th = pd.DataFrame(records)  # Превращаем список словарей по всем порогам в таблицу DataFrame
 
     # Оптимальный порог по Balanced Accuracy
-    best_idx = df_th["bal_acc"].idxmax()
+    best_idx = df_th["bal_acc"].idxmax()  # Находим индекс строки, где значение bal_acc достигает максимума
 
-    return {
-        "AUC": auc,
-        "AUPR": aupr,
-        "max_(SN+SP)/2": df_th["bal_acc"].max(),
-        "max_MCC": df_th["MCC"].max(),
-        "max_ACC": df_th["ACC"].max(),
-        "max_F1": df_th["F1"].max(),
-        "SN_at_opt_theta": df_th.loc[best_idx, "SN"],
-        "SP_at_opt_theta": df_th.loc[best_idx, "SP"],
+    return {  # Возвращаем итоговый словарь лучших метрик для данной группы:
+        "AUC": auc,                                      # - ROC-AUC
+        "AUPR": aupr,                                    # - PR-AUC
+        "max_(SN+SP)/2": df_th["bal_acc"].max(),         # - максимальная сбалансированная точность
+        "max_MCC": df_th["MCC"].max(),                   # - максимальный MCC
+        "max_ACC": df_th["ACC"].max(),                   # - максимальная обычная точность
+        "max_F1": df_th["F1"].max(),                     # - максимальный F1-score
+        "SN_at_opt_theta": df_th.loc[best_idx, "SN"],    # - чувствительность при оптимальном пороге
+        "SP_at_opt_theta": df_th.loc[best_idx, "SP"],    # - специфичность при оптимальном пороге
     }
-
 
 # ============================================================
 # 3. СБОР ДАННЫХ
 # ============================================================
 
-for folder in data_dir.iterdir():
+for folder in data_dir.iterdir():  # Перебираем все файлы и папки внутри директории data_dir
 
-    if folder.is_dir() and folder.name.startswith("noToxic_"):
+    if folder.is_dir() and folder.name.startswith("noToxic_"):  # Проверяем, что это папка и её имя начинается с "noToxic_"
 
-        match = re.match(
-            r"^noToxic_(?P<drug>[A-Za-z]+)(?P<dose>\d+)\.csv_(?P<model>\w+)$",
+        match = re.match(  # Применяем регулярное выражение к имени папки, чтобы извлечь препарат, дозу и модель:
+            r"^noToxic_(?P<drug>[A-Za-z]+)(?P<dose>\d+)\.csv_(?P<model>\w+)$",  # Шаблон: noToxic_<буквы><цифры>.csv_<имя_модели>
             folder.name
         )
 
-        csv_path = folder / "y_flowps_score.csv"
+        csv_path = folder / "y_flowps_score.csv"  # Формируем путь к ожидаемому CSV-файлу с предсказаниями внутри папки
 
-        if match and csv_path.exists():
+        if match and csv_path.exists():  # Если имя папки совпало с шаблоном И файл y_flowps_score.csv существует
 
-            df = pd.read_csv(csv_path)
+            df = pd.read_csv(csv_path)  # Загружаем CSV-файл в таблицу DataFrame
 
-            if df["Y"].nunique() < 2:
-                continue
+            if df["Y"].nunique() < 2:  # Проверяем, есть ли в истинных метках Y оба класса (и 0, и 1)
+                continue  # Если присутствует только один класс, пропускаем этот файл (ROC-AUC посчитать невозможно)
 
-            m = calculate_metrics_for_group(
-                df["Y"].values,
-                df["Y1"].values
+            m = calculate_metrics_for_group(  # Вызываем нашу функцию расчёта метрик:
+                df["Y"].values,               # - передаём массив истинных ответов (столбец Y)
+                df["Y1"].values               # - передаём массив предсказанных вероятностей (столбец Y1)
             )
 
-            m["drug"] = match.group("drug")
-            m["dose"] = int(match.group("dose"))
-            m["model"] = match.group("model")
+            m["drug"] = match.group("drug")        # Добавляем в словарь метрик название препарата из имени папки
+            m["dose"] = int(match.group("dose"))   # Добавляем дозировку, преобразовав её из строки в целое число
+            m["model"] = match.group("model")      # Добавляем название модели машинного обучения
 
-            results.append(m)
+            results.append(m)  # Добавляем заполненный словарь в общий список результатов
 
 
-metrics_df = pd.DataFrame(results)
+metrics_df = pd.DataFrame(results)  # Преобразуем весь собранный список результатов в единую таблицу DataFrame
 
-if metrics_df.empty:
-    raise ValueError(
+if metrics_df.empty:  # Проверяем, не оказалась ли итоговая таблица пустой (например, если папки не найдены)
+    raise ValueError(  # Если данных нет, принудительно останавливаем скрипт с понятным сообщением об ошибке
         "Не найдено данных для построения графиков. "
         "Проверьте путь к папке data и структуру файлов."
     )
 
-metrics_df.to_csv(
+metrics_df.to_csv(  # Сохраняем сводную таблицу со всеми рассчитанными метриками в CSV-файл
     base_dir / "all_models_metrics.csv",
-    index=False
+    index=False  # Не записываем в файл колонку с индексами строк (0, 1, 2...)
 )
 
-models_rev = sorted(metrics_df["model"].unique())[::-1]
-
+models_rev = sorted(metrics_df["model"].unique())[::-1]  # Берем уникальные названия моделей, сортируем по алфавиту и переворачиваем список (чтобы на графике сверху вниз они шли в алфавитном порядке)
 
 # ============================================================
 # 4. НАЗВАНИЯ МЕТРИК
 # ============================================================
 
-titles = {
+titles = {  # Словарь, сопоставляющий технические имена столбцов с красивыми заголовками для графиков
     "AUC": "ROC-AUC (способность разделять ответчиков и неответчиков)",
     "AUPR": "PR-AUC / AUPR (качество на положительном классе)",
     "max_(SN+SP)/2": "Max Balanced Accuracy: (SN + SP) / 2",
@@ -191,47 +189,47 @@ titles = {
 # 5. ФУНКЦИЯ ПОСТРОЕНИЯ RAINCLOUD PLOT
 # ============================================================
 
-def plot_single_raincloud(ax, metric):
+def plot_single_raincloud(ax, metric): # Объявляем функцию отрисовки одного графика типа Raincloud на переданной оси ax для выбранной metric
 
-    np.random.seed(42)
+    np.random.seed(42) # Фиксируем генератор случайных чисел, чтобы разброс точек ("дождя") был одинаковым при каждом запуске
 
-    all_vals = metrics_df[metric].dropna()
+    all_vals = metrics_df[metric].dropna() # Выбираем все значения текущей метрики по всем моделям, удаляя пустые (NaN)
 
-    if all_vals.empty:
-        return
+    if all_vals.empty: # Если значений для этой метрики нет вообще
+        return # Выходим из функции и ничего не рисуем
 
     # Автоматическое масштабирование X
-    value_range = all_vals.max() - all_vals.min()
-    pad = max(value_range * 0.08, 0.01)
+    value_range = all_vals.max() - all_vals.min() # Вычисляем размах значений (максимум минус минимум)
+    pad = max(value_range * 0.08, 0.01) # Вычисляем отступ по краям оси X (8% от размаха, но не меньше 0.01)
 
-    xmin = max(
-        -0.5 if metric == "max_MCC" else 0.0,
-        all_vals.min() - pad
+    xmin = max( # Вычисляем левую границу оси X
+        -0.5 if metric == "max_MCC" else 0.0, # не левее -0.5 для MCC и не левее 0.0 для остальных метрик
+        all_vals.min() - pad # с учётом отступа от минимального значения
     )
 
-    xmax = min(
-        1.02,
-        all_vals.max() + pad
+    xmax = min( # Вычисляем правую границу оси X
+        1.02, # не правее 1.02 (так как метрики ограничены единицей)
+        all_vals.max() + pad # с учётом отступа от максимального значения
     )
 
     # Линия случайного угадывания
-    if metric in ["AUC", "max_(SN+SP)/2"]:
+    if metric in ["AUC", "max_(SN+SP)/2"]: # Для метрик, где случайный классификатор даёт 0.5:
 
-        if xmin <= 0.5 <= xmax:
-            ax.axvline(
+        if xmin <= 0.5 <= xmax: # Если отметка 0.5 попадает в видимый диапазон оси X
+            ax.axvline( # Рисуем вертикальную пунктирную линию на отметке 0.5
                 0.5,
-                color="#D62728",
-                linestyle="--",
-                linewidth=1.2,
-                alpha=0.7,
-                label="Случайное угадывание (0.5)",
-                zorder=1
+                color="#D62728", # красный цвет линии
+                linestyle="--", # пунктирный стиль
+                linewidth=1.2, # толщина линии
+                alpha=0.7, # полупрозрачность 70%
+                label="Случайное угадывание (0.5)", # подпись для легенды
+                zorder=1 # слой отрисовки (на заднем плане)
             )
 
-    elif metric == "max_MCC":
+    elif metric == "max_MCC": # Для коэффициента Мэтьюса (MCC), где случайное угадывание равно 0.0:
 
-        if xmin <= 0.0 <= xmax:
-            ax.axvline(
+        if xmin <= 0.0 <= xmax: # Если отметка 0.0 попадает в видимый диапазон оси X
+            ax.axvline( # Рисуем вертикальную пунктирную линию на отметке 0.0
                 0.0,
                 color="#D62728",
                 linestyle="--",
@@ -245,86 +243,86 @@ def plot_single_raincloud(ax, metric):
     # Отрисовка каждой модели
     # --------------------------------------------------------
 
-    for y_pos, model in enumerate(models_rev):
+    for y_pos, model in enumerate(models_rev): # Перебираем модели по очереди; y_pos (0, 1, 2...) задаёт позицию по вертикали (ось Y)
 
-        color = NPG_COLORS[y_pos % len(NPG_COLORS)]
+        color = NPG_COLORS[y_pos % len(NPG_COLORS)] # Выбираем цвет для модели из палитры по кругу (через остаток от деления)
 
-        vals = metrics_df[
+        vals = metrics_df[ # Фильтруем таблицу по текущей модели и берём массив чисел для нужной метрики:
             metrics_df["model"] == model
-        ][metric].dropna().values
+        ][metric].dropna().values 
 
-        if len(vals) == 0:
-            continue
+        if len(vals) == 0: # Если у этой модели нет данных по текущей метрике
+            continue # Переходим к следующей модели
 
         # ----------------------------------------------------
         # Облако плотности (KDE)
         # ----------------------------------------------------
 
-        if len(vals) > 1 and np.std(vals) > 1e-4:
+        if len(vals) > 1 and np.std(vals) > 1e-4:  # Рисуем кривую плотности, только если точек > 1 и они не все одинаковые (разброс > 0.0001)
 
-            kde = gaussian_kde(
+            kde = gaussian_kde( # Строим функцию ядерной оценки плотности распределения значений
                 vals,
-                bw_method=0.35
+                bw_method=0.35 # Коэффициент сглаживания (ширина окна): чем меньше, тем детальнее "холмы"
             )
 
-            x_grid = np.linspace(
+            x_grid = np.linspace( # Создаём равномерную сетку из 200 точек от минимума до максимума значений модели
                 vals.min(),
                 vals.max(),
                 200
             )
 
-            density = kde(x_grid)
+            density = kde(x_grid) # Вычисляем высоту кривой плотности в каждой из 200 точек
 
-            if density.max() > 0:
+            if density.max() > 0: # Проверяем, что плотность не нулевая
 
-                density = (
+                density = ( # Нормируем высоту "облака", чтобы максимальный пик был высотой 0.36 единицы по оси Y
                     density / density.max() * 0.36
                 )
 
-                ax.fill_between(
-                    x_grid,
-                    y_pos + 0.06,
-                    y_pos + 0.06 + density,
-                    color=color,
-                    alpha=0.55,
-                    edgecolor=color,
-                    linewidth=1.3,
-                    zorder=3
+                ax.fill_between( # Закрашиваем область ("облако") над базовой линией модели:
+                    x_grid, # координаты по оси X
+                    y_pos + 0.06, # нижняя граница заливки (чуть выше центра строки модели)
+                    y_pos + 0.06 + density, # верхняя граница заливки (очертание плотности распределения)
+                    color=color, # цвет заливки
+                    alpha=0.55, # полупрозрачность заливки
+                    edgecolor=color, # цвет контура кривой
+                    linewidth=1.3, # толщина контура
+                    zorder=3 # слой отрисовки (поверх сетки и линий)
                 )
 
+         # ----------------------------------------------------
+        # Boxplot ("ящик с усами")
         # ----------------------------------------------------
-        # Boxplot
-        # ----------------------------------------------------
 
-        ax.boxplot(
-            vals,
-            positions=[y_pos],
-            orientation="horizontal",
-            widths=0.09,
-            patch_artist=True,
-            showfliers=False,
-            zorder=4,
+        ax.boxplot(  # Рисуем горизонтальный ящик с усами для текущей модели:
+            vals,                        # массив значений метрики
+            positions=[y_pos],           # позиция по вертикальной оси (центр строки модели)
+            orientation="horizontal",    # горизонтальная ориентация графика
+            widths=0.09,                 # толщина (высота) самого прямоугольника ящика
+            patch_artist=True,           # разрешаем заливку ящика цветом (иначе он будет прозрачным)
+            showfliers=False,            # скрываем точки-выбросы, так как все реальные точки мы нарисуем отдельно ниже
+            zorder=4,                    # слой отрисовки (поверх облака плотности)
 
-            boxprops=dict(
-                facecolor=color,
-                edgecolor="#222222",
-                alpha=0.9,
-                linewidth=1
+            boxprops=dict(               # Настройки внешнего вида прямоугольника (межквартильного размаха):
+                facecolor=color,         # - цвет заливки ящика (цвет текущей модели)
+                edgecolor="#222222",     # - тёмно-серая обводка
+                alpha=0.9,               # - непрозрачность 90%
+                linewidth=1              # - толщина границы
             ),
 
-            medianprops=dict(
-                color="white",
-                linewidth=2
+            medianprops=dict(            # Настройки линии медианы внутри ящика:
+                color="white",           # - ярко-белый цвет, чтобы хорошо выделялась на цветном фоне
+                linewidth=2              # - увеличенная толщина линии
             ),
 
-            whiskerprops=dict(
-                color="#222222",
-                linewidth=1
+            whiskerprops=dict(           # Настройки линий "усов":
+                color="#222222",         # - тёмно-серый цвет
+                linewidth=1              # - толщина линий
             ),
 
-            capprops=dict(
-                color="#222222",
-                linewidth=1
+            capprops=dict(               # Настройки засечек на концах "усов":
+                color="#222222",         # - тёмно-серый цвет
+                linewidth=1              # - толщина засечек
             )
         )
 
@@ -332,91 +330,91 @@ def plot_single_raincloud(ax, metric):
         # Подпись медианы
         # ----------------------------------------------------
 
-        med = np.median(vals)
+        med = np.median(vals)  # Вычисляем точное значение медианы для текущей модели
 
         # Поднимаем подпись выше облака KDE.
         # Раньше она располагалась внутри области облака.
-        ax.text(
-            med,
-            y_pos + 0.46,
-            f"{med:.2f}",
-            fontsize=9,
-            fontweight="bold",
-            color="#111111",
-            ha="center",
-            va="bottom",
-            zorder=6
+        ax.text(  # Добавляем текстовую подпись с числом на график:
+            med,                # координата по оси X (ровно над линией медианы)
+            y_pos + 0.46,       # координата по оси Y (выше максимального пика облака 0.06 + 0.36 = 0.42)
+            f"{med:.2f}",       # форматируем число с двумя знаками после запятой (например, "0.85")
+            fontsize=9,         # размер шрифта подписи
+            fontweight="bold",  # жирное начертание текста
+            color="#111111",    # почти чёрный цвет текста
+            ha="center",        # выравнивание текста по горизонтальному центру относительно координаты X
+            va="bottom",        # выравнивание по нижнему краю относительно координаты Y
+            zorder=6            # самый верхний слой, чтобы текст ничего не перекрывало
         )
 
         # ----------------------------------------------------
-        # Точки препаратов
+        # Точки препаратов ("дождь" в Raincloud plot)
         # ----------------------------------------------------
 
-        jitter = np.random.uniform(
-            -0.23,
-            -0.09,
-            size=len(vals)
+        jitter = np.random.uniform(  # Генерируем случайное вертикальное смещение (джиттер) для каждой точки,
+            -0.23,                   # чтобы точки не слипались в одну горизонтальную линию:
+            -0.09,                   # смещаем их строго вниз под boxplot (от -0.23 до -0.09 ниже центра y_pos)
+            size=len(vals)           # количество смещений равно количеству точек
         )
 
-        ax.scatter(
-            vals,
-            np.repeat(y_pos, len(vals)) + jitter,
-            color=color,
-            edgecolor="#222222",
-            linewidth=0.6,
-            s=36,
-            alpha=0.85,
-            zorder=5
+        ax.scatter(  # Рисуем сами точки (каждая точка = один эксперимент препарат+доза):
+            vals,                                     # координаты по оси X (значения метрики)
+            np.repeat(y_pos, len(vals)) + jitter,     # координаты по оси Y (базовая позиция модели + случайный сдвиг вниз)
+            color=color,                              # цвет заливки точки совпадает с цветом модели
+            edgecolor="#222222",                      # тонкая тёмная обводка вокруг каждой точки
+            linewidth=0.6,                            # толщина обводки точки
+            s=36,                                     # размер (площадь) точки
+            alpha=0.85,                               # лёгкая полупрозрачность (85%), чтобы видеть наложения точек
+            zorder=5                                  # слой отрисовки (поверх boxplot и облака)
         )
 
     # --------------------------------------------------------
     # Оформление осей
     # --------------------------------------------------------
 
-    ax.set_yticks(range(len(models_rev)))
+    ax.set_yticks(range(len(models_rev)))  # Устанавливаем деления на оси Y в точках 0, 1, 2... по числу моделей
 
-    ax.set_yticklabels(
-        [m.upper() for m in models_rev],
-        fontsize=10,
-        fontweight="bold"
+    ax.set_yticklabels(  # Заменяем числовые деления на названия моделей:
+        [m.upper() for m in models_rev],  # переводим названия всех моделей в ВЕРХНИЙ РЕГИСТР
+        fontsize=10,                      # размер шрифта названий моделей
+        fontweight="bold"                 # жирное начертание
     )
 
-    ax.tick_params(
-        axis="y",
-        pad=7,
-        length=0
+    ax.tick_params(  # Настраиваем засечки на оси Y:
+        axis="y",    # применяем к вертикальной оси
+        pad=7,       # отступ текста названий моделей от оси (в пунктах)
+        length=0     # убираем сами чёрточки-засечки (длина = 0)
     )
 
-    ax.set_xlim(xmin, xmax)
+    ax.set_xlim(xmin, xmax)  # Применяем рассчитанные ранее левую и правую границы по оси X
 
-    ax.set_ylim(
-        -0.42,
-        len(models_rev) - 0.30
+    ax.set_ylim(  # Задаём границы по вертикальной оси Y:
+        -0.42,                  # отступ снизу, чтобы нижние точки ("дождь") первой модели не обрезались
+        len(models_rev) - 0.30  # отступ сверху, чтобы подпись медианы верхней модели поместилась целиком
     )
 
-    ax.set_title(
-        titles[metric],
-        fontsize=12,
-        fontweight="bold",
-        loc="left",
-        pad=10
+    ax.set_title(  # Задаём заголовок текущего графика:
+        titles[metric],      # берём красивое название из словаря titles по ключу метрики
+        fontsize=12,         # размер шрифта заголовка
+        fontweight="bold",   # жирное начертание
+        loc="left",          # выравниваем заголовок по левому краю графика
+        pad=10               # отступ заголовка вверх от рамки графика
     )
 
-    ax.xaxis.grid(
-        True,
-        linestyle=":",
-        color="#CCCCCC",
-        alpha=0.9,
-        zorder=0
+    ax.xaxis.grid(  # Включаем вертикальные линии вспомогательной сетки (от делений оси X):
+        True,             # отображать сетку
+        linestyle=":",    # точечный (пунктирный) стиль линий
+        color="#CCCCCC",  # светло-серый цвет
+        alpha=0.9,        # почти непрозрачная сетка
+        zorder=0          # самый нижний слой (позади всех элементов графика)
     )
 
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
+    ax.spines["top"].set_visible(False)    # Скрываем верхнюю рамку графика (делаем стиль чище и современнее)
+    ax.spines["right"].set_visible(False)  # Скрываем правую рамку графика
 
-    ax.tick_params(
-        axis="x",
-        labelsize=9,
-        pad=5
+    ax.tick_params(  # Настраиваем подписи делений по оси X:
+        axis="x",    # применяем к горизонтальной оси
+        labelsize=9, # размер шрифта чисел
+        pad=5        # отступ чисел от оси X
     )
 
 
@@ -424,93 +422,93 @@ def plot_single_raincloud(ax, metric):
 # 6. ОТДЕЛЬНЫЕ ГРАФИКИ ДЛЯ ВСЕХ 8 МЕТРИК
 # ============================================================
 
-for metric in titles.keys():
+for metric in titles.keys():  # Проходим в цикле по всем 8 метрикам из словаря titles
 
-    fig, ax = plt.subplots(
-        figsize=(12, 7)
+    fig, ax = plt.subplots(  # Создаём новое пустое окно (фигуру) и одну область построения (ось):
+        figsize=(12, 7)      # задаём размер картинки 12 на 7 дюймов
     )
 
-    plot_single_raincloud(
+    plot_single_raincloud(  # Вызываем нашу функцию и рисуем график для текущей метрики на созданной оси
         ax,
         metric
     )
 
-    fig.tight_layout(
-        pad=2.0
+    fig.tight_layout(  # Автоматически подгоняем поля вокруг графика, чтобы подписи не обрезались
+        pad=2.0        # величина отступа от краёв изображения
     )
 
-    safe_name = (
+    safe_name = (  # Формируем безопасное имя файла (убираем символы, запрещённые или неудобные в именах файлов):
         metric
-        .replace("/", "_")
-        .replace("(", "")
-        .replace(")", "")
+        .replace("/", "_")   # заменяем слеш "/" на нижнее подчёркивание (например, в "max_(SN+SP)/2")
+        .replace("(", "")    # удаляем открывающую скобку "("
+        .replace(")", "")    # удаляем закрывающую скобку ")"
     )
 
-    fig.savefig(
-        out_dir / f"{safe_name}.png",
-        dpi=300,
-        bbox_inches="tight",
-        pad_inches=0.25
+    fig.savefig(  # Сохраняем готовый график на диск в формате PNG:
+        out_dir / f"{safe_name}.png",  # полный путь: папка plots / <безопасное_имя>.png
+        dpi=300,                       # высокое разрешение 300 точек на дюйм
+        bbox_inches="tight",           # обрезаем лишние пустые белые поля по краям картинки
+        pad_inches=0.25                # оставляем аккуратный минимальный отступ в 0.25 дюйма
     )
 
-    plt.close(fig)
+    plt.close(fig)  # Закрываем фигуру и освобождаем оперативную память (важно при сохранении в цикле)
 
 
 # ============================================================
 # 7. СВОДНЫЙ ГРАФИК 2x2 (4 ГЛАВНЫЕ МЕТРИКИ)
 # ============================================================
 
-summary_metrics = [
+summary_metrics = [ # Список из 4 ключевых метрик для общего сводного графика
     "AUC",
     "AUPR",
     "max_(SN+SP)/2",
     "max_MCC"
 ]
 
-fig, axes = plt.subplots(
-    2,
-    2,
-    figsize=(18, 12)
+fig, axes = plt.subplots( # Создаём большую фигуру с сеткой из 4 подграфиков (2 строки на 2 столбца):
+    2,                    # количество строк
+    2,                    # количество столбцов
+    figsize=(18, 12)      # общий размер сводного изображения 18 на 12 дюймов
 )
 
-for ax, metric in zip(
+for ax, metric in zip( # Одновременно перебираем 4 оси (axes.flatten() превращает матрицу 2x2 в плоский список) и 4 метрики:
     axes.flatten(),
     summary_metrics
 ):
 
-    plot_single_raincloud(
+    plot_single_raincloud( # Рисуем каждый из 4 графиков в своей ячейке сетки
         ax,
         metric
     )
 
 
-fig.suptitle(
+fig.suptitle( # Добавляем общий главный заголовок поверх всей сетки графиков:
     "Сравнение ML-моделей по 4 ключевым метрикам (LOO CV)",
-    fontsize=16,
-    fontweight="bold",
-    y=0.985
+    fontsize=16,  # крупный размер шрифта
+    fontweight="bold", # жирное начертание
+    y=0.985 # положение заголовка по высоте (почти у самого верхнего края фигуры)
 )
 
 # Ручная компоновка:
 # больше пространства между строками и столбцами.
-fig.subplots_adjust(
-    left=0.09,
-    right=0.98,
-    top=0.92,
-    bottom=0.07,
-    hspace=0.48,
-    wspace=0.20
+fig.subplots_adjust( # Тонко настраиваем отступы между подграфиками, чтобы заголовки не наезжали друг на друга:
+    left=0.09, # отступ от левого края (оставляем место под названия моделей)
+    right=0.98, # отступ от правого края
+    top=0.92, # отступ сверху (оставляем место под главный заголовок suptitle)
+    bottom=0.07, # отступ сверху (оставляем место под главный заголовок suptitle)
+    hspace=0.48, # вертикальный зазор между верхним и нижним рядом графиков
+    wspace=0.20 # горизонтальный зазор между левым и правым столбцом графиков
 )
 
-fig.savefig(
+fig.savefig(   # Сохраняем итоговый сводный график 2x2 в папку plots:
     out_dir / "SUMMARY_4_metrics.png",
     dpi=300,
     bbox_inches="tight",
     pad_inches=0.25
 )
 
-plt.show()
-plt.close(fig)
+plt.show()   # Сохраняем итоговый сводный график 2x2 в папку plots:
+plt.close(fig) # Закрываем фигуру после отображения и очищаем память
 
 
 # ============================================================
